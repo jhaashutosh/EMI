@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Loan Prepayment Simulator</title>
+  <style>
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 0; background: #eef2f7; color: #333; }
+    h1 { text-align: center; padding: 20px; margin: 0; background: #3f51b5; color: #fff; font-size: 1.5rem; }
+    .container { background: #fff; padding: 20px; border-radius: 12px; max-width: 1100px; margin: 20px auto; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+    label { display: block; margin: 10px 0 4px; font-weight: 500; }
+    input, select, button { padding: 10px; border-radius: 6px; border: 1px solid #ccc; width: 100%; font-size: 14px; box-sizing: border-box; }
+    input:focus, select:focus { outline: none; border-color: #3f51b5; }
+    button { background: #3f51b5; color: #fff; cursor: pointer; transition: 0.2s; font-weight: 500; border: none; }
+    button:hover { background: #2c3e9a; }
+    table { border-collapse: collapse; width: 100%; margin-top: 20px; font-size: 14px; border-radius: 8px; overflow: hidden; display: block; overflow-x: auto; }
+    th, td { border: 1px solid #ddd; padding: 8px; text-align: right; white-space: nowrap; }
+    th { background: #3f51b5; color: #fff; }
+    tr:nth-child(even) { background: #f9f9f9; }
+    .row { display: flex; gap: 20px; flex-wrap: wrap; }
+    .row > div { flex: 1; min-width: 200px; }
+    .result { margin-top: 20px; background: #f4f7ff; padding: 15px; border-radius: 8px; border: 1px solid #d0d7f9; }
+    h3 { margin-top: 30px; color: #3f51b5; border-bottom: 2px solid #3f51b5; padding-bottom: 5px; }
+
+    /* Responsive Adjustments */
+    @media (max-width: 768px) {
+      h1 { font-size: 1.2rem; padding: 15px; }
+      .container { padding: 15px; margin: 10px; }
+      .row { flex-direction: column; gap: 10px; }
+      .row > div { min-width: 100%; }
+      button { width: 100%; margin-top: 10px; }
+      table { font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <h1>Loan Prepayment Simulator</h1>
+  <div class="container">
+    <div class="row">
+      <div>
+        <label>Loan Amount (₹)</label>
+        <input type="number" id="loanAmount" value="3000000" />
+      </div>
+      <div>
+        <label>Interest Rate (%)</label>
+        <input type="number" id="interestRate" step="0.01" value="7.5" />
+      </div>
+      <div>
+        <label>Tenure (Years)</label>
+        <input type="number" id="tenure" value="10" />
+      </div>
+    </div>
+
+    <label>Mode</label>
+    <select id="mode">
+      <option value="reduceTenure">Reduce Tenure</option>
+      <option value="reduceEMI">Reduce EMI</option>
+    </select>
+
+    <h3>Prepayments per Year</h3>
+    <div id="prepayments"></div>
+    <div class="row">
+      <button onclick="setBulkPrepayment(0)">Clear All</button>
+      <button onclick="setBulkPrepayment(200000)">Set ₹2L each</button>
+    </div>
+
+    <h3>Prepayment Charges</h3>
+    <div class="row">
+      <div>
+        <label>Charge Type</label>
+        <select id="prepayChargeType">
+          <option value="none">None</option>
+          <option value="percent">Percent of Prepayment</option>
+          <option value="fixed">Fixed Amount per Prepayment</option>
+        </select>
+      </div>
+      <div>
+        <label>Charge Value</label>
+        <input type="number" id="prepayChargeValue" value="0" />
+      </div>
+    </div>
+
+    <h3>Force Closure</h3>
+    <div class="row">
+      <div>
+        <label>Force Closure Year</label>
+        <input type="number" id="closureYear" value="0" />
+      </div>
+      <div>
+        <label>Closure Charge Type</label>
+        <select id="closureChargeType">
+          <option value="none">None</option>
+          <option value="percent">Percent of Outstanding</option>
+          <option value="fixed">Fixed Amount</option>
+        </select>
+      </div>
+      <div>
+        <label>Closure Charge Value</label>
+        <input type="number" id="closureChargeValue" value="0" />
+      </div>
+    </div>
+
+    <button onclick="simulate()">Simulate</button>
+
+    <div class="result" id="result"></div>
+    <div id="schedule"></div>
+  </div>
+
+  <script>
+    function generatePrepaymentInputs() {
+      const years = parseInt(document.getElementById('tenure').value);
+      const container = document.getElementById('prepayments');
+      container.innerHTML = '';
+      for (let i=1; i<=years; i++) {
+        const div = document.createElement('div');
+        div.innerHTML = `<label>Year ${i} Prepayment</label><input type="number" id="prepay${i}" value="0"/>`;
+        container.appendChild(div);
+      }
+    }
+
+    function setBulkPrepayment(val){
+      const years = parseInt(document.getElementById('tenure').value);
+      for(let i=1; i<=years; i++){
+        document.getElementById('prepay'+i).value = val;
+      }
+    }
+
+    function calculateEMI(P, annualRate, years){
+      const r = annualRate/100/12;
+      const n = years*12;
+      return P * r * Math.pow(1+r, n) / (Math.pow(1+r, n)-1);
+    }
+
+    function simulate(){
+      const P = parseFloat(document.getElementById('loanAmount').value);
+      const rate = parseFloat(document.getElementById('interestRate').value);
+      const years = parseInt(document.getElementById('tenure').value);
+      const mode = document.getElementById('mode').value;
+
+      const prepayChargeType = document.getElementById('prepayChargeType').value;
+      const prepayChargeValue = parseFloat(document.getElementById('prepayChargeValue').value);
+
+      const closureYear = parseInt(document.getElementById('closureYear').value);
+      const closureChargeType = document.getElementById('closureChargeType').value;
+      const closureChargeValue = parseFloat(document.getElementById('closureChargeValue').value);
+
+      let prepayments = [];
+      for (let i=1; i<=years; i++){
+        prepayments.push(parseFloat(document.getElementById('prepay'+i).value)||0);
+      }
+
+      let emi = calculateEMI(P, rate, years);
+      let balance = P;
+      let totalInterest=0, totalPrepay=0, totalCharges=0;
+
+      let schedule = `<table><tr><th>Year</th><th>Principal</th><th>Interest</th><th>Prepayment</th><th>Charges</th><th>Balance</th></tr>`;
+
+      for (let y=1; y<=years && balance>0; y++){
+        let interestYear=0, principalYear=0;
+        for (let m=0;m<12 && balance>0;m++){
+          let interest = balance * (rate/100/12);
+          let principalComp = emi - interest;
+          if(principalComp>balance){
+            principalComp = balance;
+            emi = interest+principalComp;
+          }
+          balance -= principalComp;
+          interestYear += interest;
+          principalYear += principalComp;
+        }
+        let prepay = prepayments[y-1]||0;
+        let charge=0;
+        if(prepay>0 && balance>0){
+          if(prepay>balance) prepay = balance;
+          if(prepayChargeType==='percent') charge = prepay*prepayChargeValue/100;
+          else if(prepayChargeType==='fixed') charge = prepayChargeValue;
+          balance -= prepay;
+          totalPrepay += prepay;
+          totalCharges += charge;
+        }
+        totalInterest += interestYear;
+        schedule += `<tr><td>${y}</td><td>${principalYear.toFixed(0)}</td><td>${interestYear.toFixed(0)}</td><td>${prepay.toFixed(0)}</td><td>${charge.toFixed(0)}</td><td>${balance.toFixed(0)}</td></tr>`;
+
+        if(closureYear>0 && y===closureYear && balance>0){
+          let closureCharge=0;
+          if(closureChargeType==='percent') closureCharge = balance*closureChargeValue/100;
+          else if(closureChargeType==='fixed') closureCharge = closureChargeValue;
+          totalCharges += closureCharge;
+          schedule += `<tr><td colspan="6">Force Closure Applied: Paid ${balance.toFixed(0)} + Charges ${closureCharge.toFixed(0)}</td></tr>`;
+          balance=0;
+          break;
+        }
+      }
+      schedule += `</table>`;
+
+      let resultHtml = `
+        <p><b>EMI:</b> ₹${emi.toFixed(0)}</p>
+        <p><b>Total Interest Paid:</b> ₹${totalInterest.toFixed(0)}</p>
+        <p><b>Total Prepayment:</b> ₹${totalPrepay.toFixed(0)}</p>
+        <p><b>Total Charges:</b> ₹${totalCharges.toFixed(0)}</p>
+        <p><b>Grand Total Paid:</b> ₹${(totalInterest+totalPrepay+totalCharges+ (P)).toFixed(0)}</p>
+      `;
+
+      document.getElementById('result').innerHTML=resultHtml;
+      document.getElementById('schedule').innerHTML=schedule;
+    }
+
+    generatePrepaymentInputs();
+  </script>
+</body>
+</html>
